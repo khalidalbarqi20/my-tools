@@ -14,21 +14,26 @@ if 'apple-touch-icon' not in h:
     add += '  <link rel="apple-touch-icon" href="icons/Icon-192.png">\n'
 if add:
     h = h.replace('</head>', add + '</head>', 1)
+if 'mt_img.js' not in h:
+    h = h.replace('</head>', '  <script src="mt_img.js"></script>\n</head>', 1)
 if 'mt_bg.js' not in h:
     h = h.replace('</head>', '  <script type="module" src="mt_bg.js"></script>\n</head>', 1)
 if 'mt_media.js' not in h:
     h = h.replace('</head>', '  <script type="module" src="mt_media.js"></script>\n</head>', 1)
 if 'my_tools_sw.js' not in h:
     sw = """  <script>
-    // نسجّل خدمة العمل الخاصة بنا (شرط التثبيت). نطاقها /my-tools/ فقط.
-    window.addEventListener('load', function () {
+    // خدمة العمل الخاصة بنا (شرط تثبيت التطبيق). نطاقها /my-tools/ فقط.
+    // نحذف خدمة Flutter القديمة إن وُجدت لأنها تتعارض معها وتخزّن نسخًا قديمة من الموقع.
+    window.addEventListener('load', async function () {
       if (!('serviceWorker' in navigator)) return;
-      setTimeout(async function () {
-        try {
-          // نسجّل خدمتنا دائمًا: لها معالج fetch (شرط التثبيت)، وخدمة Flutter قد تكون بلا معالج فيرفض Chrome التثبيت.
-          await navigator.serviceWorker.register('my_tools_sw.js', { scope: './' });
-        } catch (e) {}
-      }, 3000);
+      try {
+        var rs = await navigator.serviceWorker.getRegistrations();
+        for (var i = 0; i < rs.length; i++) {
+          var w = rs[i].active || rs[i].waiting || rs[i].installing;
+          if (w && String(w.scriptURL).indexOf('flutter_service_worker') >= 0) await rs[i].unregister();
+        }
+      } catch (e) {}
+      try { await navigator.serviceWorker.register('my_tools_sw.js', { scope: './' }); } catch (e) {}
     });
   </script>
 """

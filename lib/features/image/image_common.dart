@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'img_codec.dart';
 import '../pdf/pdf_common.dart' show Picked, pickPicked;
 
 enum OutFmt { jpg, png, webp }
@@ -14,9 +14,6 @@ String extOf(OutFmt f) =>
 String mimeOf(OutFmt f) => f == OutFmt.png
     ? 'image/png'
     : (f == OutFmt.webp ? 'image/webp' : 'image/jpeg');
-CompressFormat _cf(OutFmt f) => f == OutFmt.png
-    ? CompressFormat.png
-    : (f == OutFmt.webp ? CompressFormat.webp : CompressFormat.jpeg);
 
 class ImgDims {
   final int w, h;
@@ -31,10 +28,12 @@ class LoadedImage {
 
 String imgError(Object e) {
   if (e is FormatException) return e.message;
+  var d = '$e';
+  if (d.length > 120) d = d.substring(0, 120);
   if (e is UnsupportedError) {
-    return 'هذه الصيغة غير مدعومة على جهازك. جرّب JPG.';
+    return 'هذه الصيغة غير مدعومة على جهازك. جرّب JPG.\n[$d]';
   }
-  return 'تعذر معالجة الصورة. تأكد أنها بصيغة JPG أو PNG أو WebP ثم حاول مرة أخرى.';
+  return 'تعذر معالجة الصورة. تأكد أنها بصيغة JPG أو PNG أو WebP ثم حاول مرة أخرى.\n[$d]';
 }
 
 Future<ImgDims> imageSize(Uint8List b) async {
@@ -79,21 +78,10 @@ Future<ui.Image> decodeCapped(Uint8List b, {int maxPixels = 40000000}) async {
       targetH: math.max(1, (s.h * k).floor()));
 }
 
-/// ضغط/تحويل أصلي. maxSide: 0 = بدون تصغير، أو 1280 / 2048.
+/// ضغط/تحويل. maxSide: 0 = بدون تصغير، أو 1280 / 2048.
 Future<Uint8List> compressBytes(Uint8List b, OutFmt f, int quality,
-    {int maxSide = 0}) {
-  final cf = _cf(f);
-  if (maxSide == 1280) {
-    return FlutterImageCompress.compressWithList(b,
-        minWidth: 1280, minHeight: 1280, quality: quality, format: cf);
-  }
-  if (maxSide == 2048) {
-    return FlutterImageCompress.compressWithList(b,
-        minWidth: 2048, minHeight: 2048, quality: quality, format: cf);
-  }
-  return FlutterImageCompress.compressWithList(b,
-      minWidth: 100000, minHeight: 100000, quality: quality, format: cf);
-}
+        {int maxSide = 0}) =>
+    platformCompress(b, extOf(f), quality, maxSide);
 
 Future<Uint8List> encodeUi(ui.Image img, OutFmt f, int quality) async {
   final bd = await img.toByteData(format: ui.ImageByteFormat.png);
