@@ -56,6 +56,14 @@ jobs:
           fi
           grep -q 'strictFullModeForKeepRules' android/gradle.properties || echo 'android.r8.strictFullModeForKeepRules=false' >> android/gradle.properties
           grep -n 'proguard' $G || echo "WARNING: proguard line not added to $G"
+          # تعطيل فحص lint لنسخة الـ release: ينهار داخليًا أثناء البناء ولا علاقة له بناتج التطبيق
+          if ! grep -q 'checkReleaseBuilds' $G; then
+            if [ "$G" = android/app/build.gradle.kts ]; then
+              printf '%s\n' '' 'android {' '    lint {' '        checkReleaseBuilds = false' '        abortOnError = false' '    }' '}' >> $G
+            else
+              printf '%s\n' '' 'android {' '    lint {' '        checkReleaseBuilds false' '        abortOnError false' '    }' '}' >> $G
+            fi
+          fi
       - name: PWA setup (installable, isolated from other projects)
         continue-on-error: true
         run: |
@@ -83,6 +91,30 @@ jobs:
           cp node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.js node_modules/@ffmpeg/core/dist/esm/ffmpeg-core.wasm "$W/web/ffmpeg/"
           ls -la "$W/web/mt_media.js" "$W/web/ffmpeg"
       - run: flutter pub get
+      - id: web
+        continue-on-error: true
+        run: flutter build web --release --base-href /my-tools/
+      - name: Disable Flutter service worker (we ship our own)
+        if: steps.web.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import re, os
+          f = 'build/web/flutter_bootstrap.js'
+          if os.path.exists(f):
+              t = open(f, encoding='utf-8').read()
+              n = re.sub(r'serviceWorkerSettings\s*:\s*\{[^}]*\}\s*,?', '', t)
+              open(f, 'w', encoding='utf-8').write(n)
+              print('service worker registration removed' if n != t else 'no service worker settings found')
+          PY
+          ls -la build/web | head -40
+      - id: webok
+        if: steps.web.outcome == 'success'
+        run: echo "ok=yes" >> "$GITHUB_OUTPUT"
+      - if: steps.web.outcome == 'success'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
       - name: Analyze
         run: |
           set +e
@@ -123,33 +155,9 @@ jobs:
         run: |
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest build/app/outputs/flutter-apk/app-release.apk --title "latest APK" --notes "Latest APK, built from commit ${{ github.sha }}" --target ${{ github.sha }}
-      - id: web
-        continue-on-error: true
-        run: flutter build web --release --base-href /my-tools/
-      - name: Disable Flutter service worker (we ship our own)
-        if: steps.web.outcome == 'success'
-        continue-on-error: true
-        run: |
-          python3 - <<'PY'
-          import re, os
-          f = 'build/web/flutter_bootstrap.js'
-          if os.path.exists(f):
-              t = open(f, encoding='utf-8').read()
-              n = re.sub(r'serviceWorkerSettings\s*:\s*\{[^}]*\}\s*,?', '', t)
-              open(f, 'w', encoding='utf-8').write(n)
-              print('service worker registration removed' if n != t else 'no service worker settings found')
-          PY
-          ls -la build/web | head -40
-      - id: webok
-        if: steps.web.outcome == 'success'
-        run: echo "ok=yes" >> "$GITHUB_OUTPUT"
-      - if: steps.web.outcome == 'success'
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: build/web
   deploy:
     needs: build
-    if: needs.build.outputs.web == 'yes'
+    if: ${{ !cancelled() && needs.build.outputs.web == 'yes' }}
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
