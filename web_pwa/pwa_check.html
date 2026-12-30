@@ -3,38 +3,55 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>فحص التثبيت</title>
 <style>body{font-family:sans-serif;background:#0F1814;color:#eee;padding:16px;line-height:1.7}
-.ok{color:#7ee787}.bad{color:#ff7b72}.row{border-bottom:1px solid #333;padding:6px 0}code{color:#9cf;direction:ltr;unicode-bidi:plaintext}</style></head>
+.ok{color:#7ee787}.bad{color:#ff7b72}.row{border-bottom:1px solid #333;padding:6px 0;word-break:break-word}code{color:#9cf;direction:ltr;unicode-bidi:plaintext}</style></head>
 <body><h2>فحص تثبيت «أدواتي اليومية»</h2><div id="o">جارٍ الفحص…</div>
-<p>صوّر هذه الصفحة وأرسلها لي إذا ظهر أي سطر أحمر.</p>
+<p>صوّر هذه الصفحة (مع التمرير للأسفل) وأرسلها لي إذا ظهر أي سطر أحمر.</p>
 <script>
 var o=document.getElementById('o'),rows=[];
 function add(ok,t){rows.push('<div class="row"><span class="'+(ok?'ok':'bad')+'">'+(ok?'✔':'✘')+'</span> '+t+'</div>');o.innerHTML=rows.join('');}
-window.addEventListener('beforeinstallprompt',function(){add(true,'Chrome أطلق حدث التثبيت (beforeinstallprompt): التطبيق قابل للتثبيت');});
+function esc(s){return String(s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]});}
+window.addEventListener('beforeinstallprompt',function(){add(true,'Chrome أطلق حدث التثبيت: التطبيق قابل للتثبيت الآن');});
 (async function(){
- add(location.protocol==='https:','الاتصال آمن (HTTPS): <code>'+location.origin+'</code>');
  var base=new URL('./',location.href).href;
+ add(location.protocol==='https:','HTTPS: <code>'+base+'</code>');
+ // 1) الصفحة الرئيسية المنشورة: هل فيها التعديلات؟
  try{
-  var link=document.querySelector('link[rel=manifest]');
-  add(!!link,'وسم manifest موجود في الصفحة: <code>'+(link?link.getAttribute('href'):'-')+'</code>');
-  var r=await fetch(base+'manifest.json',{cache:'no-store'});add(r.ok,'ملف manifest.json يُحمَّل (الحالة '+r.status+')');
+  var r0=await fetch(base,{cache:'no-store'});var h=await r0.text();
+  add(r0.ok,'الصفحة الرئيسية تُحمَّل (الحالة '+r0.status+')');
+  add(/rel=["']manifest["']/.test(h),'الصفحة الرئيسية فيها وسم manifest');
+  add(h.indexOf('my_tools_sw.js')>=0,'الصفحة الرئيسية فيها سكربت تسجيل خدمة العمل');
+  add(h.indexOf('mt_img.js')>=0,'الصفحة الرئيسية فيها سكربت mt_img.js');
+ }catch(e){add(false,'تعذر قراءة الصفحة الرئيسية: '+esc(e));}
+ // 2) manifest والأيقونات
+ try{
+  var r=await fetch(base+'manifest.json',{cache:'no-store'});add(r.ok,'manifest.json يُحمَّل (الحالة '+r.status+')');
   var m=await r.json();
-  add(!!(m.name||m.short_name),'الاسم: '+(m.name||'-'));
   add(m.display==='standalone'||m.display==='fullscreen'||m.display==='minimal-ui','وضع العرض: '+m.display);
-  add(!!m.start_url,'start_url: <code>'+m.start_url+'</code>');
-  var ic=m.icons||[];var has192=ic.some(function(i){return /192/.test(i.sizes)}),has512=ic.some(function(i){return /512/.test(i.sizes)});
-  add(has192&&has512,'أيقونات 192 و512 معرَّفة');
-  for(var i=0;i<ic.length;i++){var u=new URL(ic[i].src,base).href;var x=await fetch(u,{cache:'no-store'});add(x.ok&&/image/.test(x.headers.get('content-type')||''),'الأيقونة '+ic[i].sizes+' ('+ic[i].purpose+') تُحمَّل: '+x.status);}
- }catch(e){add(false,'خطأ في قراءة manifest: '+e);}
- if(!('serviceWorker' in navigator)){add(false,'المتصفح لا يدعم Service Worker');}
+  var ic=m.icons||[];
+  for(var i=0;i<ic.length;i++){var u=new URL(ic[i].src,base).href;var x=await fetch(u,{cache:'no-store'});add(x.ok&&/image/.test(x.headers.get('content-type')||''),'أيقونة '+ic[i].sizes+' ('+ic[i].purpose+'): '+x.status);}
+ }catch(e){add(false,'خطأ manifest: '+esc(e));}
+ // 3) ملف خدمة العمل نفسه
+ try{
+  var rs=await fetch(base+'my_tools_sw.js',{cache:'no-store'});
+  add(rs.ok&&/javascript/.test(rs.headers.get('content-type')||''),'ملف my_tools_sw.js: الحالة '+rs.status+' ، النوع <code>'+esc(rs.headers.get('content-type'))+'</code>');
+ }catch(e){add(false,'تعذر تحميل my_tools_sw.js: '+esc(e));}
+ // 4) تسجيل خدمة العمل الآن
+ if(!('serviceWorker' in navigator)){add(false,'هذا المتصفح لا يدعم خدمة العمل');}
  else{
   try{
-   var regs=await navigator.serviceWorker.getRegistrations();
-   if(!regs.length)add(false,'لا توجد خدمة عمل مسجَّلة بعد. أعد تحميل الصفحة ثم افتح هذه الصفحة مرة ثانية.');
-   regs.forEach(function(g){var w=g.active||g.waiting||g.installing;add(!!(w&&/my_tools_sw/.test(w.scriptURL)),'خدمة العمل: <code>'+(w?w.scriptURL:'-')+'</code> النطاق: <code>'+g.scope+'</code> الحالة: '+(w?w.state:'-'));});
-   add(!!navigator.serviceWorker.controller,'الصفحة تحت سيطرة خدمة العمل (إن كانت ✘ أعد تحميل الصفحة)');
-  }catch(e){add(false,'خطأ خدمة العمل: '+e);}
+   var reg=await navigator.serviceWorker.register('my_tools_sw.js',{scope:'./'});
+   add(true,'تسجيل خدمة العمل نجح. النطاق: <code>'+reg.scope+'</code>');
+   var sw=reg.installing||reg.waiting||reg.active;
+   if(sw&&sw.state!=='activated'){await new Promise(function(res){var t=setTimeout(res,10000);sw.addEventListener('statechange',function(){if(sw.state==='activated'){clearTimeout(t);res();}});});}
+   add(!!reg.active&&reg.active.state==='activated','حالة الخدمة: '+(reg.active?reg.active.state:'غير مفعّلة'));
+  }catch(e){add(false,'فشل تسجيل خدمة العمل: <code>'+esc(e.name+': '+e.message)+'</code>');}
+  try{
+   var regs=await navigator.serviceWorker.getRegistrations();var mine=regs.filter(function(g){return g.scope.indexOf('/my-tools/')>=0;});
+   add(mine.length>0,'عدد التسجيلات الخاصة بهذا التطبيق: '+mine.length);
+   mine.forEach(function(g){var w=g.active||g.waiting||g.installing;add(!!(w&&/my_tools_sw/.test(w.scriptURL)),'<code>'+(w?w.scriptURL:'-')+'</code>');});
+  }catch(e){add(false,'خطأ: '+esc(e));}
  }
- add(true,'وضع التشغيل الحالي: '+((matchMedia('(display-mode: standalone)').matches||navigator.standalone)?'مثبَّت (standalone)':'داخل المتصفح'));
- add(true,'المتصفح: <code>'+navigator.userAgent+'</code>');
+ add(true,'إن نجح التسجيل أعلاه: ارجع للصفحة الرئيسية، حدّثها، ثم جرّب «تثبيت التطبيق» من قائمة ⋮');
+ add(true,'وضع التشغيل: '+((matchMedia('(display-mode: standalone)').matches||navigator.standalone)?'مثبَّت':'داخل المتصفح'));
 })();
 </script></body></html>

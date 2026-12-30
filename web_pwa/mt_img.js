@@ -37,3 +37,11 @@
     return new Uint8Array(await blob.arrayBuffer());
   };
 })();
+
+// تسجيل خدمة العمل من هنا أيضًا (مسار احتياطي مستقل عن السكربت الموجود آخر الصفحة).
+(function () {
+  if (!('serviceWorker' in navigator)) return;
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('my_tools_sw.js', { scope: './' }).catch(function () {});
+  });
+})();
